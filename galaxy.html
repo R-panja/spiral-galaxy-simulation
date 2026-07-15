@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🌌 Galaxy Generator · Three.js + GSAP</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    #info {
+      position: absolute;
+      bottom: 30px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.7);
+      background: rgba(0, 0, 0, 0.4);
+      backdrop-filter: blur(4px);
+      padding: 14px 20px;
+      width: fit-content;
+      margin: 0 auto;
+      border-radius: 60px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      pointer-events: none;
+      font-weight: 300;
+      letter-spacing: 0.5px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+      z-index: 10;
+    }
+    #info kbd {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 30px;
+      padding: 4px 16px;
+      margin: 0 6px;
+      font-weight: 500;
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    #controls {
+      position: absolute;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 30px;
+      background: rgba(10, 10, 20, 0.6);
+      backdrop-filter: blur(8px);
+      padding: 18px 36px;
+      border-radius: 60px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+      z-index: 20;
+      color: #eee;
+      align-items: center;
+      pointer-events: auto;
+    }
+    #controls label {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 1rem;
+      letter-spacing: 0.3px;
+      color: #ccc;
+    }
+    #controls input[type="range"] {
+      width: 140px;
+      height: 4px;
+      -webkit-appearance: none;
+      background: linear-gradient(90deg, #a78bfa, #ec4899);
+      border-radius: 10px;
+      outline: none;
+      cursor: pointer;
+    }
+    #controls input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 0 20px #a78bfa80;
+      border: 2px solid #a78bfa;
+      transition: 0.1s;
+    }
+    #controls input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #f0f0ff;
+    }
+    #arm-value {
+      min-width: 28px;
+      font-weight: 600;
+      color: #d8b4fe;
+      background: rgba(0,0,0,0.3);
+      padding: 2px 10px;
+      border-radius: 30px;
+      text-align: center;
+    }
+    @media (max-width: 700px) {
+      #controls {
+        flex-direction: column;
+        gap: 12px;
+        bottom: 90px;
+        padding: 18px 28px;
+        width: 80%;
+        border-radius: 40px;
+      }
+      #controls label {
+        width: 100%;
+        justify-content: space-between;
+      }
+      #controls input[type="range"] {
+        width: 60%;
+      }
+    }
+    .github-corner {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <span> <kbd>Space</kbd> regenerate · </span>
+    <span>🌀 arms: <span id="arm-display">4</span></span>
+  </div>
+  <div id="controls">
+    <label>
+      <span style="display: flex; gap: 6px;">🌀 Arms</span>
+      <input type="range" id="arm-slider" min="2" max="8" step="1" value="4">
+      <span id="arm-value">4</span>
+    </label>
+  </div>
+
+  <!-- Import maps & libraries -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+        "gsap": "https://unpkg.com/gsap@3.12.5/index.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import gsap from 'gsap';
+
+    // --- setup scene ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x050510);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 6, 18);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = false; // not needed
+    document.body.appendChild(renderer.domElement);
+
+    // --- galaxy group ---
+    const galaxyGroup = new THREE.Group();
+    scene.add(galaxyGroup);
+
+    // --- params ---
+    let currentArms = 4;
+    let starPositions = [];
+    let starColors = [];
+
+    // --- helpers ---
+    function randomPastelColor() {
+      // generate a vibrant, pastel-ish random hue
+      const hue = Math.random();
+      // saturation 0.6~0.9, lightness 0.5~0.8
+      return new THREE.Color().setHSL(hue, 0.7 + Math.random() * 0.25, 0.5 + Math.random() * 0.3);
+    }
+
+    function generateGalaxy(armsCount, colorPalette = null) {
+      // clear old galaxy
+      while(galaxyGroup.children.length > 0) {
+        galaxyGroup.remove(galaxyGroup.children[0]);
+      }
+
+      // if no palette, generate random colors
+      const palette = colorPalette || [
+        randomPastelColor(),
+        randomPastelColor(),
+        randomPastelColor(),
+        randomPastelColor(),
+        randomPastelColor()
+      ];
+
+      // star count
+      const starCount = 8000 + Math.floor(Math.random() * 4000);
+      
+      // geometry & attributes
+      const geometry = new THREE.BufferGeometry();
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      // spiral parameters
+      const radius = 7.5;
+      const coreRadius = 0.8;
+      const armSpread = 0.45;
+      const armLength = 5.5;
+      const twist = 3.8; // radians
+
+      // random offsets
+      for (let i = 0; i < starCount; i++) {
+        // which arm (0 to armsCount-1)
+        const armIndex = Math.floor(Math.random() * armsCount);
+        const armAngleOffset = (armIndex / armsCount) * Math.PI * 2;
+        
+        // radius with falloff: more stars near center
+        let r = coreRadius + Math.pow(Math.random(), 1.6) * armLength;
+        // add some randomness to radius
+        r += (Math.random() - 0.5) * 0.7;
+        r = Math.max(0.2, r);
+
+        // angle: base spiral angle + arm offset + random jitter
+        const angle = (r / armLength) * twist + armAngleOffset + (Math.random() - 0.5) * armSpread * 1.2;
+        
+        // extra random jitter for natural look
+        const jitterX = (Math.random() - 0.5) * 0.9;
+        const jitterY = (Math.random() - 0.5) * 0.9;
+        const jitterZ = (Math.random() - 0.5) * 0.9;
+
+        // position in 3D (disk with slight vertical variation)
+        const x = Math.cos(angle) * r + jitterX * 0.2;
+        const z = Math.sin(angle) * r + jitterZ * 0.2;
+        const y = (Math.random() - 0.5) * 0.25 * (1 + r * 0.08) + jitterY * 0.15;
+
+        positions[i*3] = x;
+        positions[i*3+1] = y;
+        positions[i*3+2] = z;
+
+        // color: mix between palette colors based on radius and randomness
+        const colorIndex = Math.floor(Math.random() * palette.length);
+        let baseColor = palette[colorIndex].clone();
+        // slight variation
+        baseColor.offsetHSL(0, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2);
+        // brighten a bit
+        baseColor.multiplyScalar(0.8 + Math.random() * 0.5);
+        
+        colors[i*3] = baseColor.r;
+        colors[i*3+1] = baseColor.g;
+        colors[i*3+2] = baseColor.b;
+      }
+
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      // texture: soft glow dot
+      const canvas = document.createElement('canvas');
+      canvas.width = 32;
+      canvas.height = 32;
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gradient.addColorStop(0, 'rgba(255,255,255,1)');
+      gradient.addColorStop(0.4, 'rgba(255,255,255,0.9)');
+      gradient.addColorStop(0.7, 'rgba(200,200,255,0.6)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 32, 32);
+      
+      const texture = new THREE.CanvasTexture(canvas);
+
+      const material = new THREE.PointsMaterial({
+        size: 0.12,
+        map: texture,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        vertexColors: true,
+        opacity: 0.95,
+        sizeAttenuation: true
+      });
+
+      const points = new THREE.Points(geometry, material);
+      galaxyGroup.add(points);
+
+      // add a few extra bright core stars (optional)
+      const coreGeo = new THREE.BufferGeometry();
+      const coreCount = 300;
+      const corePos = new Float32Array(coreCount * 3);
+      const coreCol = new Float32Array(coreCount * 3);
+      for (let i = 0; i < coreCount; i++) {
+        const r = Math.pow(Math.random(), 1.8) * 1.5;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = (Math.random() - 0.5) * 0.6;
+        corePos[i*3] = Math.cos(theta) * r;
+        corePos[i*3+1] = Math.sin(phi) * r * 0.3;
+        corePos[i*3+2] = Math.sin(theta) * r;
+        const col = new THREE.Color().setHSL(0.12 + Math.random()*0.08, 0.8, 0.7 + Math.random()*0.3);
+        coreCol[i*3] = col.r;
+        coreCol[i*3+1] = col.g;
+        coreCol[i*3+2] = col.b;
+      }
+      coreGeo.setAttribute('position', new THREE.BufferAttribute(corePos, 3));
+      coreGeo.setAttribute('color', new THREE.BufferAttribute(coreCol, 3));
+      const coreMat = new THREE.PointsMaterial({
+        size: 0.2,
+        map: texture,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        vertexColors: true,
+        sizeAttenuation: true
+      });
+      const corePoints = new THREE.Points(coreGeo, coreMat);
+      galaxyGroup.add(corePoints);
+
+      // add faint background stars (tiny)
+      const bgGeo = new THREE.BufferGeometry();
+      const bgCount = 1200;
+      const bgPos = new Float32Array(bgCount * 3);
+      for (let i = 0; i < bgCount; i++) {
+        const r = 9 + Math.random() * 8;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = (Math.random() - 0.5) * 0.8;
+        bgPos[i*3] = Math.cos(theta) * r;
+        bgPos[i*3+1] = Math.sin(phi) * r * 0.1;
+        bgPos[i*3+2] = Math.sin(theta) * r;
+      }
+      bgGeo.setAttribute('position', new THREE.BufferAttribute(bgPos, 3));
+      const bgMat = new THREE.PointsMaterial({
+        color: 0x8899bb,
+        size: 0.06,
+        transparent: true,
+        opacity: 0.3,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true
+      });
+      const bgPoints = new THREE.Points(bgGeo, bgMat);
+      galaxyGroup.add(bgPoints);
+    }
+
+    // --- regeneration with animation ---
+    function regenerateGalaxy(arms = currentArms, animate = true) {
+      // random color palette (fresh each time)
+      const palette = [];
+      for (let i = 0; i < 5; i++) {
+        palette.push(randomPastelColor());
+      }
+
+      if (animate) {
+        // GSAP fade out + rotate out
+        gsap.to(galaxyGroup.rotation, {
+          y: galaxyGroup.rotation.y + Math.PI * 0.6,
+          duration: 0.6,
+          ease: 'power2.out',
+          onComplete: () => {
+            generateGalaxy(arms, palette);
+            // fade in + slight scale pop
+            galaxyGroup.scale.set(0.7, 0.7, 0.7);
+            gsap.to(galaxyGroup.scale, {
+              x: 1,
+              y: 1,
+              z: 1,
+              duration: 0.9,
+              ease: 'elastic.out(1, 0.5)'
+            });
+            gsap.to(galaxyGroup.rotation, {
+              y: galaxyGroup.rotation.y + 0.2,
+              duration: 0.5,
+              ease: 'power1.out'
+            });
+          }
+        });
+      } else {
+        generateGalaxy(arms, palette);
+        galaxyGroup.scale.set(1, 1, 1);
+      }
+    }
+
+    // --- initial galaxy ---
+    regenerateGalaxy(4, false);
+
+    // --- UI: arm slider ---
+    const slider = document.getElementById('arm-slider');
+    const armValue = document.getElementById('arm-value');
+    const armDisplay = document.getElementById('arm-display');
+
+    slider.addEventListener('input', () => {
+      const val = parseInt(slider.value, 10);
+      armValue.textContent = val;
+      armDisplay.textContent = val;
+      currentArms = val;
+      regenerateGalaxy(currentArms, true);
+    });
+
+    // --- Keyboard: Space ---
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        // randomize arms slightly? keep current slider value but regenerate
+        // we use currentArms from slider
+        currentArms = parseInt(slider.value, 10);
+        regenerateGalaxy(currentArms, true);
+      }
+    });
+
+    // --- resize ---
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- subtle camera orbit (auto) with GSAP ---
+    let cameraAngle = 0;
+    function animateCamera() {
+      // subtle drift
+      cameraAngle += 0.0008;
+      const radius = 18;
+      const x = Math.sin(cameraAngle) * radius * 0.2;
+      const z = 18 + Math.sin(cameraAngle * 0.7) * 1.2;
+      camera.position.x += (x - camera.position.x) * 0.01;
+      camera.position.z += (z - camera.position.z) * 0.01;
+      camera.lookAt(0, 0, 0);
+    }
+
+    // --- animation loop ---
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // rotate galaxy slowly
+      galaxyGroup.rotation.y += 0.0004;
+      
+      animateCamera();
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // small intro animation
+    gsap.from(galaxyGroup.scale, {
+      x: 0.2,
+      y: 0.2,
+      z: 0.2,
+      duration: 1.5,
+      ease: 'elastic.out(1, 0.6)',
+      delay: 0.1
+    });
+    gsap.from(camera.position, {
+      z: 25,
+      y: 4,
+      duration: 2,
+      ease: 'power2.out'
+    });
+
+    console.log(' Galaxy Generator · Press SPACE to regenerate · Adjust arms with slider');
+  </script>
+</body>
+</html>
